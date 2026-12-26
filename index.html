@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Tetris</title>
+  <style>
+    :root { --ink:#edf3ff; --muted:#8290a8; --panel:#11162a; --line:#29334d; --cyan:#34d5db; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; overflow:hidden; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:#080b15; }
+    body:before { content:""; position:fixed; inset:0; background:radial-gradient(circle at 50% 20%,#17213e 0,#0b1020 38%,#070912 78%); }
+    body:after { content:""; position:fixed; inset:0; opacity:.13; pointer-events:none; background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px); background-size:32px 32px; }
+    .app { position:relative; z-index:1; height:100vh; height:100dvh; display:flex; align-items:center; justify-content:center; gap:20px; padding:18px; }
+    .side { width:150px; display:flex; flex-direction:column; gap:12px; }
+    .panel { background:linear-gradient(145deg,rgba(26,34,58,.92),rgba(13,17,33,.92)); border:1px solid rgba(156,174,215,.12); border-radius:14px; padding:13px 14px; box-shadow:0 14px 34px rgba(0,0,0,.22); }
+    .label { font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:#8794aa; font-weight:800; margin-bottom:8px; }
+    .value { font-variant-numeric:tabular-nums; font-size:25px; font-weight:800; }
+    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .stat-grid .panel { padding:10px 12px; }
+    .stat-grid .value { font-size:17px; }
+    canvas { image-rendering:auto; }
+    #board { display:block; height:min(82vh,calc(100dvh - 36px),720px); aspect-ratio:1/2; border:2px solid #33405f; border-radius:7px; background:#090d1b; box-shadow:0 22px 60px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.03) inset; }
+    #holdCanvas,#nextCanvas { width:100%; height:90px; }
+    .button { width:100%; height:38px; border:1px solid rgba(171,188,229,.16); border-radius:9px; background:#1a2238; color:#ccd6eb; font-weight:800; cursor:pointer; }
+    .button:hover { background:#232d48; }
+    .overlay { position:absolute; inset:0; z-index:5; display:none; align-items:center; justify-content:center; background:rgba(5,8,17,.72); backdrop-filter:blur(5px); }
+    .overlay.show { display:flex; }
+    .dialog { min-width:min(320px,calc(100vw - 40px)); text-align:center; background:#11162a; border:1px solid #303b5a; border-radius:18px; padding:28px; box-shadow:0 30px 80px #000; }
+    .dialog h1 { margin:0 0 8px; font-size:38px; }
+    .dialog p { margin:0 0 20px; color:#98a5bd; }
+    .dialog button { height:46px; width:170px; border:0; border-radius:10px; background:var(--cyan); color:#071418; font-weight:900; cursor:pointer; }
+    .controls { display:none; }
+    @media (max-width:720px) {
+      body { overflow:hidden; }
+      .app { gap:7px; padding:6px; align-items:center; }
+      .side { width:82px; gap:6px; }
+      .left { width:74px; }
+      .right { width:82px; }
+      .panel { border-radius:9px; padding:8px; }
+      .label { font-size:8px; margin-bottom:4px; }
+      .value { font-size:18px; }
+      .stat-grid { gap:5px; }
+      .stat-grid .panel { padding:7px 6px; }
+      .stat-grid .value { font-size:12px; }
+      #holdCanvas,#nextCanvas { height:62px; }
+      #board { height:min(70dvh,calc(100dvh - 112px)); max-height:calc((100vw - 175px)*2); }
+      .button { height:34px; font-size:12px; }
+      .controls { display:grid; position:fixed; z-index:3; left:50%; bottom:max(8px,env(safe-area-inset-bottom)); transform:translateX(-50%); grid-template-columns:repeat(5,52px); gap:7px; }
+      .controls button { height:48px; border:1px solid rgba(174,190,230,.16); border-radius:12px; background:rgba(27,35,58,.94); color:#edf3ff; font-size:20px; touch-action:none; box-shadow:0 8px 20px rgba(0,0,0,.28); }
+      .controls button:active { background:#343f60; transform:translateY(1px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <aside class="side left">
+      <div class="panel"><div class="label">Hold</div><canvas id="holdCanvas" width="120" height="90"></canvas></div>
+      <div class="stat-grid">
+        <div class="panel"><div class="label">Score</div><div class="value" id="score">0</div></div>
+        <div class="panel"><div class="label">Lines</div><div class="value" id="lines">0</div></div>
+      </div>
+      <button class="button" id="pauseBtn">Pause</button>
+    </aside>
+    <canvas id="board" width="300" height="600"></canvas>
+    <aside class="side right">
+      <div class="panel"><div class="label">Next</div><canvas id="nextCanvas" width="120" height="90"></canvas></div>
+      <div class="panel"><div class="label">Level</div><div class="value" id="level">1</div></div>
+      <button class="button" id="restartBtn">Restart</button>
+    </aside>
+  </main>
+  <div class="overlay" id="overlay"><div class="dialog"><h1 id="dialogTitle">Paused</h1><p id="dialogText">Press P or tap Resume</p><button id="dialogBtn">Resume</button></div></div>
+  <div class="controls">
+    <button data-action="left" aria-label="Move left">◀</button><button data-action="rotate" aria-label="Rotate">↻</button><button data-action="down" aria-label="Move down">▼</button><button data-action="right" aria-label="Move right">▶</button><button data-action="drop" aria-label="Hard drop">⇊</button>
+  </div>
+<script>
+(() => {
+const COLS=10, ROWS=20, SIZE=30;
+const boardCanvas=document.getElementById('board'), ctx=boardCanvas.getContext('2d');
+const holdCanvas=document.getElementById('holdCanvas'), hctx=holdCanvas.getContext('2d');
+const nextCanvas=document.getElementById('nextCanvas'), nctx=nextCanvas.getContext('2d');
+const COLORS={I:'#32d6de',J:'#5578ed',L:'#f3a13b',O:'#f3d44f',S:'#54d66b',T:'#b06be9',Z:'#ef6070'};
+const SHAPES={I:[[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],J:[[1,0,0],[1,1,1],[0,0,0]],L:[[0,0,1],[1,1,1],[0,0,0]],O:[[1,1],[1,1]],S:[[0,1,1],[1,1,0],[0,0,0]],T:[[0,1,0],[1,1,1],[0,0,0]],Z:[[1,1,0],[0,1,1],[0,0,0]]};
+let grid, current, next, hold=null, holdUsed=false, score=0, lines=0, level=1, paused=false, gameOver=false, last=0, dropCounter=0;
+function empty(){ return Array.from({length:ROWS},()=>Array(COLS).fill(null)); }
+function piece(type){ return {type,shape:SHAPES[type].map(r=>[...r]),x:0,y:0}; }
+function randomType(){ const ks=Object.keys(SHAPES); return ks[Math.floor(Math.random()*ks.length)]; }
+function spawn(){ current=piece(next||randomType()); next=piece(randomType()).type; current.x=Math.floor((COLS-current.shape[0].length)/2); current.y=-firstFilledRow(current.shape); holdUsed=false; if(collides(current,0,0)) endGame(); }
+function firstFilledRow(s){ for(let y=0;y<s.length;y++) if(s[y].some(v=>v)) return y; return 0; }
+function collides(p,dx=0,dy=0,shape=p.shape){
+ for(let y=0;y<shape.length;y++) for(let x=0;x<shape[y].length;x++) if(shape[y][x]){ let nx=p.x+x+dx,ny=p.y+y+dy;if(nx<0||nx>=COLS||ny>=ROWS)return true;if(ny>=0&&grid[ny][nx])return true;} return false;
+}
+function merge(){ for(let y=0;y<current.shape.length;y++) for(let x=0;x<current.shape[y].length;x++) if(current.shape[y][x]){let gy=current.y+y;if(gy>=0)grid[gy][current.x+x]=current.type;} clearLines(); spawn(); }
+function clearLines(){ let cleared=0; for(let y=ROWS-1;y>=0;y--) if(grid[y].every(Boolean)){grid.splice(y,1);grid.unshift(Array(COLS).fill(null));cleared++;y++;} if(cleared){lines+=cleared;score+=[0,100,300,500,800][cleared]*level;level=Math.floor(lines/10)+1;updateStats();}}
+function move(dx){if(!paused&&!gameOver&&!collides(current,dx,0))current.x+=dx;}
+function rotate(){if(paused||gameOver||current.type==='O')return;let m=current.shape,n=m[0].map((_,i)=>m.map(r=>r[i]).reverse());let old=current.x;if(!collides(current,0,0,n)){current.shape=n;for(let k of [0,-1,1,-2,2])if(!collides(current,k,0)){current.x+=k;return;}}}
+function soft(){if(!paused&&!gameOver){if(!collides(current,0,1)){current.y++;score++;updateStats();}else merge();dropCounter=0;}}
+function hard(){if(paused||gameOver)return;let d=0;while(!collides(current,0,1)){current.y++;d++;}score+=d*2;updateStats();merge();dropCounter=0;}
+function holdPiece(){if(paused||gameOver||holdUsed)return;let t=current.type;if(hold){current=piece(hold);hold=t;current.x=Math.floor((COLS-current.shape[0].length)/2);current.y=-firstFilledRow(current.shape);}else{hold=t;spawn();}holdUsed=true;drawPreviews();}
+function dropInterval(){return Math.max(70,800-(level-1)*70);}
+function updateStats(){document.getElementById('score').textContent=score.toLocaleString();document.getElementById('lines').textContent=lines;document.getElementById('level').textContent=level;}
+function drawBlock(c,x,y,color,cell=30){c.fillStyle=color;c.fillRect(x*cell+1,y*cell+1,cell-2,cell-2);c.fillStyle='rgba(255,255,255,.18)';c.fillRect(x*cell+3,y*cell+3,cell-6,4);c.fillStyle='rgba(0,0,0,.16)';c.fillRect(x*cell+cell-5,y*cell+5,3,cell-8);}
+function draw(){ctx.clearRect(0,0,boardCanvas.width,boardCanvas.height);ctx.fillStyle='#090d1b';ctx.fillRect(0,0,boardCanvas.width,boardCanvas.height);ctx.strokeStyle='rgba(130,150,190,.09)';ctx.lineWidth=1;for(let x=0;x<=COLS;x++){ctx.beginPath();ctx.moveTo(x*SIZE+.5,0);ctx.lineTo(x*SIZE+.5,ROWS*SIZE);ctx.stroke();}for(let y=0;y<=ROWS;y++){ctx.beginPath();ctx.moveTo(0,y*SIZE+.5);ctx.lineTo(COLS*SIZE,y*SIZE+.5);ctx.stroke();}
+ for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(grid[y][x])drawBlock(ctx,x,y,COLORS[grid[y][x]]);
+ if(current&&!gameOver){let ghost=current.y;while(!collides({...current,y:ghost},0,1))ghost++;for(let y=0;y<current.shape.length;y++)for(let x=0;x<current.shape[y].length;x++)if(current.shape[y][x]){if(current.y+y>=0&&ghost+y>=0){ctx.globalAlpha=.22;drawBlock(ctx,current.x+x,ghost+y,COLORS[current.type]);ctx.globalAlpha=1;}}for(let y=0;y<current.shape.length;y++)for(let x=0;x<current.shape[y].length;x++)if(current.shape[y][x]&&current.y+y>=0)drawBlock(ctx,current.x+x,current.y+y,COLORS[current.type]);}
+}
+function preview(c,type){c.clearRect(0,0,c.canvas.width,c.canvas.height);if(!type)return;let s=SHAPES[type],cell=21;let w=s[0].length*cell,h=s.length*cell,x=(c.canvas.width-w)/2,y=(c.canvas.height-h)/2;c.save();for(let yy=0;yy<s.length;yy++)for(let xx=0;xx<s[yy].length;xx++)if(s[yy][xx]){let px=x+xx*cell,py=y+yy*cell;c.fillStyle=COLORS[type];c.fillRect(px+1,py+1,cell-2,cell-2);c.fillStyle='rgba(255,255,255,.17)';c.fillRect(px+3,py+3,cell-6,3);}c.restore();}
+function drawPreviews(){preview(hctx,hold);preview(nctx,next);}
+function endGame(){gameOver=true;showOverlay('Game Over','Score '+score.toLocaleString(),'Try Again','restart');}
+function showOverlay(title,text,button,mode){document.getElementById('dialogTitle').textContent=title;document.getElementById('dialogText').textContent=text;document.getElementById('dialogBtn').textContent=button;document.getElementById('overlay').dataset.mode=mode;document.getElementById('overlay').classList.add('show');}
+function hideOverlay(){document.getElementById('overlay').classList.remove('show');}
+function togglePause(){if(gameOver)return;paused=!paused;document.getElementById('pauseBtn').textContent=paused?'Resume':'Pause';if(paused)showOverlay('Paused','Press P or tap Resume','Resume','resume');else hideOverlay();}
+function reset(){grid=empty();hold=null;holdUsed=false;score=0;lines=0;level=1;paused=false;gameOver=false;dropCounter=0;document.getElementById('pauseBtn').textContent='Pause';next=randomType();spawn();updateStats();drawPreviews();hideOverlay();}
+function loop(time=0){let delta=time-last;last=time;if(!paused&&!gameOver){dropCounter+=delta;if(dropCounter>dropInterval()){if(!collides(current,0,1))current.y++;else merge();dropCounter=0;}}draw();requestAnimationFrame(loop);}
+document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowDown','ArrowUp',' ','p','P','c','C'].includes(e.key))e.preventEvent; if(e.key==='ArrowLeft')move(-1);else if(e.key==='ArrowRight')move(1);else if(e.key==='ArrowDown')soft();else if(e.key==='ArrowUp'||e.key==='x'||e.key==='X')rotate();else if(e.key===' ')hard();else if(e.key==='p'||e.key==='P'||e.key==='Escape')togglePause();else if(e.key==='c'||e.key==='C')holdPiece();});
+document.getElementById('pauseBtn').onclick=togglePause;document.getElementById('restartBtn').onclick=reset;
+document.getElementById('dialogBtn').onclick=()=>{let mode=document.getElementById('overlay').dataset.mode;if(mode==='restart')reset();else{paused=false;document.getElementById('pauseBtn').textContent='Pause';hideOverlay();}};
+document.querySelectorAll('.controls button').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();let a=b.dataset.action;if(a==='left')move(-1);if(a==='right')move(1);if(a==='down')soft();if(a==='rotate')rotate();if(a==='drop')hard();});});
+reset();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
